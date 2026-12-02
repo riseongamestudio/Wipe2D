@@ -9,9 +9,13 @@
     "name": "RiseOn"
   },
   "dependencies": {
-    "com.riseon.utils": "1.0.18",
-    "com.riseon.serializables": "1.0.5",
+    "com.riseon.utils": "3.0.0",
+    "com.riseon.serializables": "2.0.0",
     "com.unity.ugui": "2.0.0",
     "com.unity.render-pipelines.universal": "17.3.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/riseongamestudio/Wipe2D.git"
   }
 }

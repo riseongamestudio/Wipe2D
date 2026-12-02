@@ -20,14 +20,12 @@ namespace RiseOn.Wipe2D {
         private const int FadePass = 3;
 
         private static readonly int spriteTexId = Shader.PropertyToID("_SpriteTex");
-        private static readonly int spriteRectId = Shader.PropertyToID("_SpriteRect");
         private static readonly int texSizeId = Shader.PropertyToID("_TexSize");
         private static readonly int segmentId = Shader.PropertyToID("_Segment");
         private static readonly int radiusId = Shader.PropertyToID("_Radius");
         private static readonly int hardnessId = Shader.PropertyToID("_Hardness");
         private static readonly int fadeId = Shader.PropertyToID("_Fade");
         private static readonly int clipTexId = Shader.PropertyToID("_ClipTex");
-        private static readonly int clipRectId = Shader.PropertyToID("_ClipRect");
         private static readonly int clipParamsId = Shader.PropertyToID("_ClipParams");
         private static readonly int clipMatrixId = Shader.PropertyToID("_ClipMatrix");
 
@@ -41,8 +39,10 @@ namespace RiseOn.Wipe2D {
         private static Mesh quad;
 
         private readonly RenderTexture texture;
+        private readonly WipeSpriteData spriteData;
+        private readonly WipeSpriteData clipData;
         private readonly Material stampMaterial;
-        private readonly CommandBuffer cmd = new();
+        private readonly CommandBuffer cmd;
         private readonly Matrix4x4 texelToUV;
         private readonly float texelsPerPixel;
         private readonly int bytesPerPixel;
@@ -58,13 +58,16 @@ namespace RiseOn.Wipe2D {
 
         private float lastReadbackTime;
         private bool readbackPending;
+        private bool readbackFailed;
+        private uint generation;
+        private uint readbackGeneration;
         private bool dirty;
         private bool released;
 
         public Texture Texture => texture;
 
-        /// <summary>Sprite mesh UV to mask UV: maskUV = uv * xy + zw.</summary>
-        public Vector4 MaskST { get; }
+        /// <summary>Sprite texture UV to logical mask UV, including atlas rotation and trim.</summary>
+        public Matrix4x4 TextureUVToMaskUV => spriteData.TextureUVToMaskUV;
 
         /// <summary>Visible share of the sprite's opaque area, 0..1.</summary>
         public float VisibleRatio { get; private set; } = 1;
@@ -95,36 +98,48 @@ namespace RiseOn.Wipe2D {
             this.readbackInterval = readbackInterval;
             readbackCallback = OnReadback;
 
-            var tex = sprite.texture;
-            var rect = sprite.rect;
+            if (!SystemInfo.supportsAsyncGPUReadback) throw new NotSupportedException("Wipe2D: this graphics device does not support asynchronous GPU readback.");
+            if (stampShader == null || !stampShader.isSupported) throw new NotSupportedException("Wipe2D: the stamp shader is missing or unsupported.");
 
+            var format = ChooseFormat();
+            var rect = sprite.rect;
             FitMask(rect, maxSize, out var w, out var h);
 
             texelsPerPixel = w / rect.width;
             texelToUV = Matrix4x4.Scale(new Vector3(1f / w, 1f / h, 1));
-            texture = CreateTexture(w, h, out bytesPerPixel);
-            readbackMip = Mathf.Max(0, texture.mipmapCount - 1 - readbackMipOffset);
+            bytesPerPixel = format is GraphicsFormat.R8_UNorm ? 1 : 4;
 
-            // Sprite's sub-rect inside its texture, in texture UV.
-            var spriteRect = new Vector4(rect.x / tex.width, rect.y / tex.height, rect.width / tex.width, rect.height / tex.height);
+            try {
+                cmd = new CommandBuffer();
+                texture = CreateTexture(w, h, format);
+                readbackMip = Mathf.Max(0, texture.mipmapCount - 1 - readbackMipOffset);
+                stampMaterial = new Material(stampShader) { hideFlags = HideFlags.HideAndDontSave };
+                spriteData = new WipeSpriteData(sprite, stampMaterial, format, maxSize);
+                if (clip.Sprite != null) clipData = new WipeSpriteData(clip.Sprite, stampMaterial, format, maxSize);
 
-            MaskST = new Vector4(1 / spriteRect.z, 1 / spriteRect.w, -spriteRect.x / spriteRect.z, -spriteRect.y / spriteRect.w);
+                stampMaterial.SetTexture(spriteTexId, spriteData.Alpha);
+                stampMaterial.SetVector(texSizeId, new Vector4(w, h, 0, 0));
+                stampMaterial.SetTexture(clipTexId, clipData != null ? clipData.Alpha : Texture2D.whiteTexture);
+                stampMaterial.SetVector(clipParamsId, new Vector4(clip.Cutoff, clip.Inside ? 1 : 0, 0, 0));
+                stampMaterial.SetMatrix(clipMatrixId, clip.MaskUVToClipUV);
 
-            stampMaterial = new Material(stampShader) { hideFlags = HideFlags.HideAndDontSave };
-            stampMaterial.SetTexture(spriteTexId, tex);
-            stampMaterial.SetVector(spriteRectId, spriteRect);
-            stampMaterial.SetVector(texSizeId, new Vector4(w, h, 0, 0));
+                baselineMean = MeasureBaseline(this);
+                if (baselineMean <= 0) Debug.LogWarning($"{nameof(WipeMask)}: the sprite has no visible alpha within the clip; progress stays at its initial value.");
+            } catch {
+                Release();
+                throw;
+            }
 
-            // A matrix uniform defaults to zero, not identity, so the clip is always written even when there is none.
-            stampMaterial.SetTexture(clipTexId, clip.Texture);
-            stampMaterial.SetVector(clipRectId, clip.Rect);
-            stampMaterial.SetVector(clipParamsId, new Vector4(clip.Cutoff, clip.Inside ? 1 : 0, 0, 0));
-            stampMaterial.SetMatrix(clipMatrixId, clip.MaskUVToClipUV);
+            static GraphicsFormat ChooseFormat() {
+                foreach (var format in new[] { GraphicsFormat.R8_UNorm, GraphicsFormat.R8G8B8A8_UNorm }) {
+                    if (SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.Render)
+                     && SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.Sample)
+                     && SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.Linear)
+                     && SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.Blend)
+                     && SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.ReadPixels)) return format;
+                }
 
-            baselineMean = MeasureBaseline(this);
-
-            if (baselineMean <= 0) {
-                Debug.LogWarning($"{nameof(WipeMask)}: sprite alpha is empty or unreadable, progress will stay at its initial value.");
+                throw new NotSupportedException("Wipe2D: no mask format supports rendering, blending, linear sampling and GPU readback.");
             }
 
             // One mask texel per sprite pixel unless the longest side is capped.
@@ -140,14 +155,7 @@ namespace RiseOn.Wipe2D {
                 h = Mathf.Max(1, Mathf.RoundToInt(h * scale));
             }
 
-            // R8 wherever the device can render to it; mips exist only for the readback and are generated on demand.
-            static RenderTexture CreateTexture(int w, int h, out int bytesPerPixel) {
-                var format = SystemInfo.IsFormatSupported(GraphicsFormat.R8_UNorm, GraphicsFormatUsage.Render)
-                    ? GraphicsFormat.R8_UNorm
-                    : GraphicsFormat.R8G8B8A8_UNorm;
-
-                bytesPerPixel = format is GraphicsFormat.R8_UNorm ? 1 : 4;
-
+            static RenderTexture CreateTexture(int w, int h, GraphicsFormat format) {
                 var desc = new RenderTextureDescriptor(w, h, format, 0) {
                     useMipMap = true
                   , autoGenerateMips = false
@@ -160,7 +168,10 @@ namespace RiseOn.Wipe2D {
                   , wrapMode = TextureWrapMode.Clamp
                   , hideFlags = HideFlags.HideAndDontSave
                 };
-                texture.Create();
+                if (!texture.Create()) {
+                    SafeDestroy(texture);
+                    throw new InvalidOperationException("Wipe2D: could not create the mask texture.");
+                }
 
                 return texture;
             }
@@ -177,11 +188,14 @@ namespace RiseOn.Wipe2D {
                 var request = AsyncGPUReadback.Request(context.texture, context.readbackMip);
                 request.WaitForCompletion();
 
-                return request.hasError ? 0 : context.Mean(request.GetData<byte>());
+                if (request.hasError) throw new InvalidOperationException("Wipe2D: GPU readback failed while measuring the initial sprite alpha.");
+
+                return context.Mean(request.GetData<byte>());
             }
         }
 
         public void Clear(bool visible) {
+            generation++;
             cmd.Clear();
 
             if (visible) {
@@ -244,6 +258,7 @@ namespace RiseOn.Wipe2D {
                 return;
             }
 
+            generation++;
             SetVisibleRatio(visible ? 1 : 0);
 
             dirty = false;
@@ -251,23 +266,33 @@ namespace RiseOn.Wipe2D {
 
         /// <summary>Call once per frame; schedules the asynchronous readback while the mask keeps changing.</summary>
         public void Tick(float now) {
-            if (!dirty || readbackPending || now - lastReadbackTime < readbackInterval) return;
+            if (released || readbackFailed || baselineMean <= 0 || !dirty || readbackPending || now - lastReadbackTime < readbackInterval) return;
 
             dirty = false;
             readbackPending = true;
+            readbackGeneration = generation;
             lastReadbackTime = now;
 
-            texture.GenerateMips();
-
-            AsyncGPUReadback.Request(texture, readbackMip, readbackCallback);
+            try {
+                texture.GenerateMips();
+                AsyncGPUReadback.Request(texture, readbackMip, readbackCallback);
+            } catch {
+                readbackPending = false;
+                readbackFailed = true;
+                throw;
+            }
         }
 
         public void Release() {
+            if (released) return;
             released = true;
+            readbackPending = false;
+            generation++;
 
-            cmd.Release();
-            texture.Release();
-
+            cmd?.Release();
+            if (texture != null) texture.Release();
+            spriteData?.Release();
+            clipData?.Release();
             SafeDestroy(texture);
             SafeDestroy(stampMaterial);
         }
@@ -296,11 +321,17 @@ namespace RiseOn.Wipe2D {
         }
 
         private void OnReadback(AsyncGPUReadbackRequest request) {
-            if (released || request.hasError) return;
-
             readbackPending = false;
+            if (released) return;
 
-            if (baselineMean <= 0) return;
+            if (request.hasError) {
+                readbackFailed = true;
+                dirty = false;
+                Debug.LogError("Wipe2D: GPU readback failed while measuring progress; progress measurement has stopped.");
+                return;
+            }
+
+            if (readbackGeneration != generation || baselineMean <= 0) return;
 
             SetVisibleRatio(Mathf.Clamp01(Mean(request.GetData<byte>()) / baselineMean));
         }

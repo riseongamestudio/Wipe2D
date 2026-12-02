@@ -11,7 +11,8 @@ namespace RiseOn.Wipe2D {
     /// </summary>
     public abstract class WipeTarget : MonoBehaviour, IWipeTarget {
         private static readonly int maskTexId = Shader.PropertyToID("_MaskTex");
-        private static readonly int maskStId = Shader.PropertyToID("_MaskST");
+        private static readonly int maskUVXId = Shader.PropertyToID("_MaskUVX");
+        private static readonly int maskUVYId = Shader.PropertyToID("_MaskUVY");
 
         [SerializeField, Required, SectionGroup("References")]
         private Shader stampShader;
@@ -45,7 +46,7 @@ namespace RiseOn.Wipe2D {
 
         private WipeMask mask;
         private Material material;
-        private bool progressThresholdTriggerred;
+        private bool progressThresholdTriggered;
         private bool fading;
         private float fadeT;
 
@@ -88,7 +89,8 @@ namespace RiseOn.Wipe2D {
 
                 context.material = new Material(context.targetShader) { hideFlags = HideFlags.HideAndDontSave };
                 context.material.SetTexture(maskTexId, context.mask.Texture);
-                context.material.SetVector(maskStId, context.mask.MaskST);
+                context.material.SetVector(maskUVXId, context.mask.TextureUVToMaskUV.GetRow(0));
+                context.material.SetVector(maskUVYId, context.mask.TextureUVToMaskUV.GetRow(1));
 
                 context.ApplyMaterial(context.material);
 
@@ -112,14 +114,7 @@ namespace RiseOn.Wipe2D {
                 matrix.SetColumn(1, new Vector4(c.x - a.x, c.y - a.y, 0, 0));
                 matrix.SetColumn(3, new Vector4(a.x, a.y, 0, 1));
 
-                // No sprite leaves the shader's white default, so the mask's rect is the whole of the clip.
-                if (clipSprite == null) return new WipeClip(null, new Vector4(0, 0, 1, 1), matrix, cutoff, inside);
-
-                var tex = clipSprite.texture;
-                var rect = clipSprite.rect;
-                var clipRect = new Vector4(rect.x / tex.width, rect.y / tex.height, rect.width / tex.width, rect.height / tex.height);
-
-                return new WipeClip(tex, clipRect, matrix, cutoff, inside);
+                return new WipeClip(clipSprite, matrix, cutoff, inside);
             }
         }
 
@@ -165,7 +160,7 @@ namespace RiseOn.Wipe2D {
 
         public virtual void Stroke(Vector2 fromWorld, Vector2 toWorld, float worldRadius, float hardness, WipeMode mode) {
             // Past the threshold the target is done: strokes are ignored so nothing can pull against the fade.
-            if (progressThresholdTriggerred) return;
+            if (progressThresholdTriggered) return;
 
             mask.Stroke(WorldToPixel(fromWorld), WorldToPixel(toWorld), WorldToPixelRadius(worldRadius), hardness, mode is WipeMode.Erase);
         }
@@ -178,9 +173,9 @@ namespace RiseOn.Wipe2D {
 
             // Fires once. From here the target only fades out the remainder and then retires.
             static void CheckThreshold(WipeTarget context, float progress) {
-                if (context.progressThresholdTriggerred || progress < context.progressThreshold) return;
+                if (context.progressThresholdTriggered || progress < context.progressThreshold) return;
 
-                context.progressThresholdTriggerred = true;
+                context.progressThresholdTriggered = true;
                 context.fading = true;
                 context.fadeT = 0;
 

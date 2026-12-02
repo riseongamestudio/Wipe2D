@@ -5,7 +5,8 @@ Shader "RiseOn/Wipe2D/Sprite"
     {
         _MainTex ("Sprite Texture", 2D) = "white" {}
         [NoScaleOffset] _MaskTex ("Wipe Mask", 2D) = "white" {}
-        [HideInInspector] _MaskST ("Mask ST", Vector) = (1, 1, 0, 0)
+        [HideInInspector] _MaskUVX ("Mask UV X", Vector) = (1, 0, 0, 0)
+        [HideInInspector] _MaskUVY ("Mask UV Y", Vector) = (0, 1, 0, 0)
         [MaterialToggle] _ZWrite ("ZWrite", Float) = 0
 
         // Legacy properties, kept so the material can fall back to the legacy sprite shader.
@@ -56,7 +57,8 @@ Shader "RiseOn/Wipe2D/Sprite"
             // NOTE: Do not ifdef the properties here as SRP batcher can not handle different layouts.
             CBUFFER_START(UnityPerMaterial)
                 half4 _Color;
-                float4 _MaskST;
+                float4 _MaskUVX;
+                float4 _MaskUVY;
             CBUFFER_END
 
             Varyings UnlitVertex(Attributes input)
@@ -74,10 +76,10 @@ Shader "RiseOn/Wipe2D/Sprite"
             {
                 half4 col = CommonUnlitFragment(input, input.color);
 
-                // Mask UV is the sprite's sub-rect remapped to 0..1. The mask starts as the sprite's alpha,
+                // Texture UV maps back to the sprite's logical rect. The mask starts as the sprite's alpha,
                 // so min() leaves untouched areas exactly as authored. LOD 0 on purpose: the mask's mips exist
                 // only for the progress readback and are regenerated lazily, so any other level may be stale.
-                half mask = SAMPLE_TEXTURE2D_LOD(_MaskTex, sampler_MaskTex, input.uv * _MaskST.xy + _MaskST.zw, 0).r;
+                half mask = SAMPLE_TEXTURE2D_LOD(_MaskTex, sampler_MaskTex, float2(dot(_MaskUVX, float4(input.uv, 0, 1)), dot(_MaskUVY, float4(input.uv, 0, 1))), 0).r;
                 col.a = min(col.a, mask);
 
                 return col;

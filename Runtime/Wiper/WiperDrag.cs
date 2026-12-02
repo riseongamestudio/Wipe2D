@@ -1,4 +1,5 @@
-﻿using RiseOn.Serializables;
+﻿using System;
+using RiseOn.Serializables;
 using RiseOn.Utils;
 using Sirenix.OdinInspector;
 using UnityEngine;
@@ -59,6 +60,15 @@ namespace RiseOn.Wipe2D {
             wiper.Value.EndMove();
         }
 
+        protected virtual void OnDisable() {
+            if (!hasPointer) return;
+
+            hasPointer = false;
+            pointerId = 0;
+            dragPointerOffset = Vector2.zero;
+            wiper.Value.EndMove();
+        }
+
         protected bool IsCurPointer(PointerEventData eventData) {
             return hasPointer && pointerId == eventData.pointerId;
         }
@@ -72,7 +82,14 @@ namespace RiseOn.Wipe2D {
                 return world;
             }
 
-            return eventData.pressEventCamera.ScreenToWorldPoint(eventData.position);
+            var camera = eventData.pressEventCamera;
+            if (camera == null) throw new InvalidOperationException("Wipe2D: scene dragging requires an event camera.");
+
+            var ray = camera.ScreenPointToRay(eventData.position);
+            var plane = new Plane(Vector3.forward, transform.position);
+            if (!plane.Raycast(ray, out var distance)) throw new InvalidOperationException("Wipe2D: the event camera ray does not intersect the brush XY plane.");
+
+            return ray.GetPoint(distance);
         }
 
         protected virtual void Reset() {

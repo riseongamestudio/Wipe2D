@@ -6,14 +6,12 @@ Shader "Hidden/RiseOn/Wipe2D/Stamp"
     Properties
     {
         _SpriteTex ("Sprite", 2D) = "white" {}
-        _SpriteRect ("Sprite Rect (uv)", Vector) = (0, 0, 1, 1)
         _TexSize ("Mask Size (texels)", Vector) = (1, 1, 0, 0)
         _Segment ("Stroke Segment A.xy B.zw (texels)", Vector) = (0, 0, 0, 0)
         _Radius ("Radius (texels)", Float) = 1
         _Hardness ("Hardness", Range(0, 1)) = 0.8
         _Fade ("Fade To.x Delta.y", Vector) = (0, 0, 0, 0)
         _ClipTex ("Clip", 2D) = "white" {}
-        _ClipRect ("Clip Rect (uv)", Vector) = (0, 0, 1, 1)
         _ClipParams ("Clip Cutoff.x Inside.y", Vector) = (0, 1, 0, 0)
     }
 
@@ -21,26 +19,26 @@ Shader "Hidden/RiseOn/Wipe2D/Stamp"
     #include "UnityCG.cginc"
 
     sampler2D _SpriteTex;
-    float4 _SpriteRect;
     float4 _TexSize;
     float4 _Segment;
     float _Radius;
     float _Hardness;
     float4 _Fade;
     sampler2D _ClipTex;
-    float4 _ClipRect;
     float4 _ClipParams;
     float4x4 _ClipMatrix;
 
     struct appdata
     {
         float4 vertex : POSITION;
+        float2 uv : TEXCOORD0;
     };
 
     struct v2f
     {
         float4 pos : SV_POSITION;
         float2 maskUV : TEXCOORD0;
+        float2 spriteUV : TEXCOORD1;
     };
 
     // The quad is placed in mask UV space by the object matrix; view is identity, projection is ortho 0..1,
@@ -49,6 +47,7 @@ Shader "Hidden/RiseOn/Wipe2D/Stamp"
     {
         v2f o;
         o.pos = UnityObjectToClipPos(v.vertex);
+        o.spriteUV = v.uv;
         o.maskUV = mul(unity_ObjectToWorld, v.vertex).xy;
         return o;
     }
@@ -70,11 +69,11 @@ Shader "Hidden/RiseOn/Wipe2D/Stamp"
     // must not turn the whole plane into mask. Outside the rect is always out, whatever the cutoff.
     float SpriteAlpha (float2 maskUV)
     {
-        float alpha = tex2D(_SpriteTex, _SpriteRect.xy + maskUV * _SpriteRect.zw).a;
+        float alpha = tex2D(_SpriteTex, maskUV).r;
 
         float2 clipUV = mul(_ClipMatrix, float4(maskUV, 0, 1)).xy;
         float  inRect = (all(clipUV >= 0) && all(clipUV <= 1)) ? 1 : 0;
-        float  clipA  = tex2D(_ClipTex, _ClipRect.xy + saturate(clipUV) * _ClipRect.zw).a;
+        float  clipA  = tex2D(_ClipTex, saturate(clipUV)).r;
         float  inside = inRect * step(_ClipParams.x, clipA);
 
         return alpha * lerp(1 - inside, inside, _ClipParams.y);
@@ -148,6 +147,19 @@ Shader "Hidden/RiseOn/Wipe2D/Stamp"
             {
                 float to = _Fade.x * SpriteAlpha(i.maskUV);
                 return fixed4(to, to, to, _Fade.y);
+            }
+            ENDCG
+        }
+        // 4: Bake the actual sprite mesh into its logical rect; untouched texels stay clear.
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vertStamp
+            #pragma fragment frag
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                return tex2D(_SpriteTex, i.spriteUV).a;
             }
             ENDCG
         }

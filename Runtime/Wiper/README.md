@@ -2,13 +2,6 @@
 
 [← RiseOn.Wipe2D](../../README.md)
 
-Phía cây cọ.
-
-| Lớp | Việc |
-|---|---|
-| `Wiper` | Cọ: chế độ (`WipeMode.Erase` / `WipeMode.Reveal`), bán kính, độ cứng. Nhận `Move(world)` / `EndMove()` qua `IWiper` rồi gọi `Stroke` lên các target mà provider đưa ra |
-| `WiperDrag` | Kéo cọ bằng ngón tay / chuột: đổi vị trí con trỏ sang world rồi gọi `IWiper`. Chỉ biết `IWiper` |
-
 ## Cách dùng
 
 - Đặt `Wiper` và một provider trên một GameObject riêng làm vật cầm cọ.
@@ -19,7 +12,13 @@ Phía cây cọ.
 - Kéo bằng ngón tay: thêm `WiperDrag`.
   - Trong scene: cần một Collider2D trên vật và raycaster 2D trên camera.
   - Trong canvas: cần một Graphic bật Raycast Target.
-  - Đổi cách tính vị trí thì override `PointerToWorld`.
+  - Camera orthographic và perspective đều chiếu con trỏ lên mặt phẳng XY tại Z
+    của cọ. Chọn camera có ray cắt mặt phẳng này; nếu ray song song hoặc hướng ra
+    xa mặt phẳng, pack báo lỗi phép chiếu.
+  - Cọ giữ một pointer từ lúc nhấn đến lúc nhả. Tắt driver hoặc GameObject giữa
+    nét sẽ kết thúc nét và giải phóng pointer; lần bật lại nhận được ngón tay mới.
+  - Người viết driver riêng có thể override `PointerToWorld`; khi override
+    `OnDisable`, gọi base để kết thúc nét và giải phóng pointer.
 
 ## Không có hit test, và đó là chủ ý
 

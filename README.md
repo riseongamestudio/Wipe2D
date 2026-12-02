@@ -24,8 +24,8 @@ Package `com.riseon.wipe2d`, namespace `RiseOn.Wipe2D`.
 |---|---|---|
 | Unity 6000.3 | | Bản đang dùng để phát triển |
 | [Odin Inspector](https://odininspector.com) | Cài tay từ Asset Store | Inspector của các component |
-| [`com.riseon.utils`](https://github.com/riseongamestudio/Utils/tree/main/Core#readme) 1.0.18 | Tự cài theo `package.json` | Undo, extension |
-| [`com.riseon.serializables`](https://github.com/riseongamestudio/Serializables#readme) 1.0.5 | Tự cài theo `package.json` | Tham chiếu target qua interface |
+| [`com.riseon.utils`](https://github.com/riseongamestudio/Utils/tree/main/Core#readme) 3.0.0 | Tự cài theo `package.json` | Undo, extension |
+| [`com.riseon.serializables`](https://github.com/riseongamestudio/Serializables#readme) 2.0.0 | Tự cài theo `package.json` | Tham chiếu target qua interface |
 | `com.unity.ugui` 2.0.0 | Tự cài theo `package.json` | `WipeTargetImage`, `WiperDrag` trong canvas |
 | `com.unity.render-pipelines.universal` 17.3.0 | Tự cài theo `package.json` | Shader của `WipeTargetSprite` (URP 2D) |
 
@@ -38,6 +38,7 @@ project trước. Thiếu Odin thì project báo một lỗi từ `RiseOn.Wipe2D
 **Registry RiseOn** (khuyên dùng): thêm registry RiseOn với scope `com.riseon` vào
 `Packages/manifest.json`, rồi thêm package:
 
+<!-- riseon:self-install -->
 ```json
 {
   "scopedRegistries": [
@@ -52,6 +53,7 @@ project trước. Thiếu Odin thì project báo một lỗi từ `RiseOn.Wipe2D
   }
 }
 ```
+<!-- /riseon:self-install -->
 
 **Git URL**: phụ thuộc vẫn lấy theo version từ registry: `com.riseon.utils` và
 `com.riseon.serializables` lấy từ registry RiseOn như ví dụ trên, hoặc cài bằng git URL
@@ -71,10 +73,11 @@ https://github.com/riseongamestudio/Wipe2D.git
 | **Wiper** (`Wiper`, `WiperDrag`) | Cây cọ: chế độ, bán kính, độ cứng; `WiperDrag` cho kéo bằng ngón tay |
 | **Provider** (`WipeTargetProviderRef`) | Quyết định wiper lau những target nào |
 
-Code bên ngoài chỉ chạm ba interface: `IWipeTarget` (`Progress`,
+Code điều khiển cọ và tiến độ dùng ba interface: `IWipeTarget` (`Progress`,
 `OnProgressChanged`, `OnProgressThresholdReached`, `Stroke`), `IWiper`
 (`Move(world)`, `EndMove()`, `Radius`), và `IWipeTargetProvider` khi cần cách chọn
-target khác. Mọi thứ còn lại là `internal`.
+target khác. Các component và lớp nền public dành cho người viết lớp mở rộng;
+lõi mask GPU và dữ liệu clip là internal.
 
 ## Hướng dẫn nhanh
 
@@ -96,7 +99,7 @@ target khác. Mọi thứ còn lại là `internal`.
 
 Mọi component có nút *SetupEditor* và tự chạy nó lúc `Reset`, nên kéo component
 vào là các ô tham chiếu tự điền. Sprite bị một mask che bớt thì kéo cái mask đó vào
-nhóm *Mask* của target (xem [WipeTarget](Runtime/WipeTarget/README.md#mask)).
+ô *Mask* của target (xem [WipeTarget](Runtime/WipeTarget/README.md#mask)).
 
 ## Mở rộng
 
@@ -107,7 +110,7 @@ Không lớp public nào `sealed`. Ba đường:
 - **Cách chọn target khác**: kế thừa `WipeTargetProvider` ([chi
   tiết](Runtime/Provider/README.md)).
 - **Chỉnh một lớp có sẵn**: các điểm móc để `virtual` gồm `Wiper.Move` / `EndMove` /
-  `OnDisable`, `WiperDrag.PointerToWorld`, `WipeTarget.Clear` / `Stroke` / `Awake` /
+  `OnDisable`, `WiperDrag.PointerToWorld` / `OnDisable`, `WipeTarget.Stroke` / `Awake` /
   `OnDestroy` / `LateUpdate`, và `SetupEditor` ở mọi component.
 
 ## Thành phần

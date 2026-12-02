@@ -6,7 +6,8 @@ Shader "RiseOn/Wipe2D/Image"
     {
         [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
         [NoScaleOffset] _MaskTex ("Wipe Mask", 2D) = "white" {}
-        [HideInInspector] _MaskST ("Mask ST", Vector) = (1, 1, 0, 0)
+        [HideInInspector] _MaskUVX ("Mask UV X", Vector) = (1, 0, 0, 0)
+        [HideInInspector] _MaskUVY ("Mask UV Y", Vector) = (0, 1, 0, 0)
         _Color ("Tint", Color) = (1, 1, 1, 1)
 
         _StencilComp ("Stencil Comparison", Float) = 8
@@ -86,7 +87,8 @@ Shader "RiseOn/Wipe2D/Image"
             fixed4 _TextureSampleAdd;
             float4 _ClipRect;
             float4 _MainTex_ST;
-            float4 _MaskST;
+            float4 _MaskUVX;
+            float4 _MaskUVY;
             float _UIMaskSoftnessX;
             float _UIMaskSoftnessY;
 
@@ -117,7 +119,7 @@ Shader "RiseOn/Wipe2D/Image"
 
                 // The wipe mask starts as the sprite's own alpha, so min() leaves untouched areas as authored.
                 // LOD 0 on purpose: the mask's mips exist only for the progress readback and may be stale.
-                half wipe = tex2Dlod(_MaskTex, float4(IN.texcoord * _MaskST.xy + _MaskST.zw, 0, 0)).r;
+                half wipe = tex2Dlod(_MaskTex, float4(float2(dot(_MaskUVX, float4(IN.texcoord, 0, 1)), dot(_MaskUVY, float4(IN.texcoord, 0, 1))), 0, 0)).r;
                 color.a = min(color.a, wipe);
 
                 #ifdef UNITY_UI_CLIP_RECT

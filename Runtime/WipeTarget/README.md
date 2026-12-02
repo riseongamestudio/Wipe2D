@@ -36,13 +36,13 @@ người chơi không phải chà nốt mấy pixel cuối.
   về 1, không lơ lửng ở 0.99.
 - Từ lúc bắn ngưỡng, `Stroke` bị bỏ qua, không wiper nào kéo ngược được fade.
 - Fade xong thì component tự tắt `enabled`: hết `LateUpdate`, hết readback. Muốn
-  dùng lại target thì phải bật lại và dựng lại mask; hiện chưa có đường đó.
+  dùng lại target thì phải bật lại và dựng lại mask; pack không cung cấp hàm dựng lại mask.
 
 ## Mask
 
 `SpriteMask` và `Mask` cắt bằng stencil lúc render, tầng mà wipe mask không nhìn
 thấy. Nếu chỉ một phần sprite thực sự lộ ra thì tiến độ vẫn đếm cả sprite và
-không bao giờ chạm 1. Nhóm *Mask* sửa việc đó: kéo thẳng component đang che vào,
+không bao giờ chạm 1. Ô *Mask* sửa việc đó: kéo thẳng component đang che vào,
 `SpriteMask` cho `WipeTargetSprite`, `Mask` cho `WipeTargetImage`.
 
 Không có tham số nào phải chỉnh tay, vì đọc hết từ component:
@@ -73,13 +73,15 @@ Giới hạn:
 
 ## Giả định về sprite và transform
 
-- Atlas được xử lý: rect của sprite được map qua `_SpriteRect` và `_MaskST`.
+- Sprite được pack dùng mesh và UV thực tế, kể cả trim, tight packing và rotation,
+  để giữ alpha và tọa độ cọ đúng trong rect gốc. Với Image, tắt Allow Rotation trong
+  SpriteAtlas theo giới hạn của uGUI.
 - `flipX` / `flipY` của SpriteRenderer được bù trong `WorldToPixel`.
 - `WipeTargetImage` map cả rect lên cả sprite, nên Image phải là Simple và không
   Preserve Aspect; Sliced / Tiled / Filled dùng UV khác và sẽ sai.
 - Scale không đồng nhất chỉ được xấp xỉ theo trục X khi đổi bán kính cọ.
 - Mask dựng một lần trong `Awake` theo sprite lúc đó. Đổi sprite lúc chạy thì mask
-  không tự khớp; hiện chưa có hàm dựng lại.
+  không tự khớp; pack không cung cấp hàm dựng lại.
 - Tọa độ là world ở mọi nơi. Trong canvas, wiper và image cùng cây nên
   `InverseTransformPoint` vẫn ra đúng local của rect ở mọi render mode.
 
@@ -95,8 +97,8 @@ Renderer kiểu khác: kế thừa `WipeTarget`, điền `TargetShaderName`, `Sp
 `WorldToPixel`, `WorldToPixelRadius`, `PixelToWorld`, `ApplyMaterial`, cùng
 `TryGetClip` / `WorldToClipUV` cho phần mask. Không cần đụng tới `WipeMask`.
 
-`WipeMask` là `internal sealed` và giữ nguyên: nó là lõi GPU, không nằm trong hợp
-đồng với bên ngoài, và `sealed` giúp devirtualise đường `Stroke` chạy mỗi frame.
+`WipeMask` là lõi GPU internal; người viết renderer mở rộng dùng các hook của
+`WipeTarget` để giữ cùng hợp đồng tiến độ và tọa độ.
 
 ## Bên trong: mask trên GPU
 
@@ -105,7 +107,7 @@ Những điều không suy ra được từ việc đọc từng file. Cách đ�
 
 ### Mask khởi tạo bằng alpha của sprite, không phải bằng 1
 
-Mask là RenderTexture R8 phủ đúng rect của sprite. Lúc `Clear(WipeInitState.Visible)`
+Mask là RenderTexture R8 phủ đúng rect của sprite. Lúc khởi tạo ở trạng thái Visible
 nó được **vẽ alpha của sprite** vào bằng một quad phủ kín mask, không phải fill
 trắng. Ba thứ dựa vào đó:
 
@@ -132,7 +134,7 @@ lần texel để trung bình mịn hơn. Mip chỉ để readback, sinh lười
 
 Baseline đo **một lần đồng bộ** lúc tạo mask bằng `WaitForCompletion()`. Chấp nhận vì
 chỉ chạy lúc load và mảnh đọc rất nhỏ. Đừng chuyển nó sang bất đồng bộ mà không
-nghĩ tới `initState == WipeInitState.Hidden`: lúc đó mask bị clear trước khi
+nghĩ tới trạng thái khởi tạo Hidden: lúc đó mask bị clear trước khi
 readback về, baseline sẽ bằng 0.
 
 ### Clip của mask che
@@ -141,3 +143,19 @@ Lúc khởi tạo, base đẩy ba góc UV của wipe mask qua world sang UV củ
 `PixelToWorld` của mình và `WorldToClipUV` của concrete, dựng ra một ma trận affine
 cho shader. Uniform ma trận mặc định là **zero** chứ không phải identity, nên
 `WipeMask` luôn ghi clip kể cả khi không có mask che, qua `WipeClip.None`.
+
+### Thiết bị và lỗi đọc tiến độ
+
+Người tích hợp cần thiết bị hỗ trợ AsyncGPUReadback và định dạng R8 hoặc RGBA8 có
+render, blend, linear sampling và ReadPixels. Target kiểm các khả năng này trước
+khi tạo mask; cấu hình không hỗ trợ sẽ báo lỗi khởi tạo. Lỗi đọc baseline cũng
+dừng khởi tạo, không được tính thành alpha rỗng.
+
+Nếu GPU báo lỗi khi đọc tiến độ trong lúc chơi, pack báo lỗi và dừng đo; không tự
+thử lại hoặc phát tiến độ giả. Alpha rỗng trong vùng clip là cảnh báo riêng và
+giữ tiến độ ban đầu. Người tích hợp cần sửa sprite/clip khi muốn target đó có thể
+đạt ngưỡng.
+
+Kết quả readback của dữ liệu trước Clear hoặc fade cuối không thay đổi tiến độ
+của trạng thái mới. Người nghe OnProgressChanged có thể dùng giá trị 1 ở cuối
+fade làm trạng thái hoàn tất.
