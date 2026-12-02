@@ -49,7 +49,7 @@ project trước. Thiếu Odin thì project báo một lỗi từ `RiseOn.Wipe2D
     }
   ],
   "dependencies": {
-    "com.riseon.wipe2d": "1.1.2"
+    "com.riseon.wipe2d": "2.0.0"
   }
 }
 ```
