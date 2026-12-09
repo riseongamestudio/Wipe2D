@@ -6,9 +6,13 @@ Mọi thay đổi đáng kể của `com.riseon.wipe2d` được ghi ở đây. 
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-09
+
+- Dev cài Utils tối thiểu 5.1.3 và Serializables 3.0.1; heading lịch sử xác nhận bản đã phát hành.
+
 ## [2.0.1] - 2026-12-07
 
-### 2.0.1 (đề xuất)
+### 2.0.1
 
 - Dev cài dependency tối thiểu đã kiểm cùng pack: `com.riseon.utils` 5.1.1, `com.riseon.serializables` 3.0.0.
 - Người bảo trì giữ `.meta` của tooling ngoài Git theo PackageTemplate; metadata của asset trong package vẫn được theo dõi.

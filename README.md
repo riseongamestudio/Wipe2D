@@ -24,8 +24,8 @@ Package `com.riseon.wipe2d`, namespace `RiseOn.Wipe2D`.
 |---|---|---|
 | Unity 6000.3 | | Bản đang dùng để phát triển |
 | [Odin Inspector](https://odininspector.com) | Cài tay từ Asset Store | Inspector của các component |
-| [`com.riseon.utils`](https://github.com/riseongamestudio/Utils/tree/main/Core#readme) 5.1.1 | Tự cài theo `package.json` | Undo, extension |
-| [`com.riseon.serializables`](https://github.com/riseongamestudio/Serializables#readme) 3.0.0 | Tự cài theo `package.json` | Tham chiếu target qua interface |
+| [`com.riseon.utils`](https://github.com/riseongamestudio/Utils/tree/main/Core#readme) 5.1.3 | Tự cài theo `package.json` | Undo, extension |
+| [`com.riseon.serializables`](https://github.com/riseongamestudio/Serializables#readme) 3.0.1 | Tự cài theo `package.json` | Tham chiếu target qua interface |
 | `com.unity.ugui` 2.0.0 | Tự cài theo `package.json` | `WipeTargetImage`, `WiperDrag` trong canvas |
 | `com.unity.render-pipelines.universal` 17.3.0 | Tự cài theo `package.json` | Shader của `WipeTargetSprite` (URP 2D) |
 
@@ -49,7 +49,7 @@ project trước. Thiếu Odin thì project báo một lỗi từ `RiseOn.Wipe2D
     }
   ],
   "dependencies": {
-    "com.riseon.wipe2d": "2.0.1"
+    "com.riseon.wipe2d": "2.0.2"
   }
 }
 ```
